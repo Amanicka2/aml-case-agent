@@ -92,3 +92,12 @@ def test_evidence_sent_as_text_is_repaired_and_logged():
                                       LLMReply("", [call("submit_case_report", **rep)])]))
     assert res.finished and res.report.evidence[0].source == "T1"
     assert any("report repaired" in p for p in res.problems)
+
+
+def test_wrap_up_is_sent_after_three_text_replies_in_a_row():
+    from case_agent.agent import WRAP_UP
+    llm = ScriptedLLM([LLMReply("", [call("get_transaction")])] + [LLMReply("thinking...")] * 3
+                      + [LLMReply("", [call("submit_case_report", **GOOD_REPORT)])])
+    res = investigate(6, llm)
+    assert res.finished
+    assert any(m["role"] == "user" and m["content"] == WRAP_UP for m in llm.seen[-1])
