@@ -1,0 +1,16 @@
+[project]
+name = "aml-case-agent"
+version = "0.1.0"
+description = "An AML case investigator agent that uses local LLMs (Ollama) and tools to investigate flagged transactions"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
