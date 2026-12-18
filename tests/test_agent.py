@@ -52,7 +52,7 @@ def test_invalid_report_is_rejected_then_fixed():
 def test_agent_stops_if_it_never_finishes():
     llm = ScriptedLLM([LLMReply("", [call("get_transaction")]) for _ in range(20)])
     res = investigate(6, llm, max_steps=4)
-    assert not res.finished and res.steps == 4 and "no report" in res.problems[-1]
+    assert not res.finished and res.steps == 4 and "no report after 4 tool steps" in res.problems[-1]
 
 
 def test_result_serializes_for_saving():
@@ -70,3 +70,25 @@ def test_agent_is_told_to_wrap_up_before_running_out():
     res = investigate(6, llm, max_steps=6)
     assert res.finished
     assert any(m["role"] == "user" and m["content"] == WRAP_UP for m in llm.seen[-1])
+
+
+def test_narrating_between_tools_does_not_use_up_tool_steps():
+    script = []
+    for _ in range(5):  # tool call, then a paragraph of narration, five times
+        script += [LLMReply("", [call("get_transaction")]), LLMReply("Here is what I found...")]
+    script.append(LLMReply("", [call("submit_case_report", **GOOD_REPORT)]))
+    res = investigate(6, ScriptedLLM(script), max_steps=6)
+    assert res.finished and len(res.tools.calls) == 5
+
+
+def test_endless_chatting_still_stops():
+    res = investigate(6, ScriptedLLM([LLMReply("blah") for _ in range(30)]))
+    assert not res.finished and "text replies" in res.problems[-1]
+
+
+def test_evidence_sent_as_text_is_repaired_and_logged():
+    rep = dict(GOOD_REPORT, evidence='[{"claim": "paid 3 accounts", "source": "T1"}]')
+    res = investigate(6, ScriptedLLM([LLMReply("", [call("get_transaction")]),
+                                      LLMReply("", [call("submit_case_report", **rep)])]))
+    assert res.finished and res.report.evidence[0].source == "T1"
+    assert any("report repaired" in p for p in res.problems)
