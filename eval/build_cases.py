@@ -23,7 +23,7 @@ FALSE_ALARMS = 40        # flagged but not laundering
 TAIL_START = "2022-09-11"  # skip the sparse end-of-simulation days found in aml-detector's EDA
 
 
-def main(seed, out):
+def main(seed, out, per_pattern=PER_PATTERN, unlisted=UNLISTED, false_alarms=FALSE_ALARMS, exclude=None):
     sys.path.insert(0, str(config.AML_DETECTOR_DIR))
     from src.analysis.error_analysis import parse_patterns
     from src.serving.model import pick_best_xgb
@@ -49,14 +49,16 @@ def main(seed, out):
     flagged = flagged.merge(labels, on="tx_id", how="left")
     flagged.loc[(flagged.is_laundering == 1) & flagged.pattern.isna(), "pattern"] = "UNLISTED"
     flagged.loc[flagged.is_laundering == 0, "pattern"] = "NONE"
+    if exclude:  # e.g. build a dev set that never overlaps the test cases
+        flagged = flagged[~flagged.tx_id.isin(pd.read_csv(exclude).tx_id)]
 
     rng = np.random.default_rng(seed)
     picks = []
     for pattern, grp in flagged[flagged.is_laundering == 1].groupby("pattern"):
-        n = UNLISTED if pattern == "UNLISTED" else PER_PATTERN
+        n = unlisted if pattern == "UNLISTED" else per_pattern
         picks.append(grp.iloc[rng.permutation(len(grp))[:n]])
     fa = flagged[flagged.is_laundering == 0]
-    picks.append(fa.iloc[rng.permutation(len(fa))[:FALSE_ALARMS]])
+    picks.append(fa.iloc[rng.permutation(len(fa))[:false_alarms]])
     cases = pd.concat(picks).sort_values("tx_id")
     cases["truth"] = np.where(cases.is_laundering == 1, "laundering", "false_alarm")
     cases = cases[["tx_id", "truth", "pattern", "prob"]].rename(columns={"prob": "model_prob"})
@@ -72,5 +74,9 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", default="eval/cases.csv")
+    p.add_argument("--per-pattern", type=int, default=PER_PATTERN)
+    p.add_argument("--unlisted", type=int, default=UNLISTED)
+    p.add_argument("--false-alarms", type=int, default=FALSE_ALARMS)
+    p.add_argument("--exclude", help="CSV of cases to leave out (to keep dev and test separate)")
     a = p.parse_args()
-    main(a.seed, a.out)
+    main(a.seed, a.out, a.per_pattern, a.unlisted, a.false_alarms, a.exclude)
