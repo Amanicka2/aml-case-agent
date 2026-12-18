@@ -55,10 +55,23 @@ class CaseResult:
         }
 
 
+def _shrink(output, max_chars):
+    """Make a long tool output fit by keeping fewer rows in its lists, so it stays valid JSON
+    (cutting the text mid-way breaks the format). Returns the output and whether it was shrunk."""
+    out, shrunk = output, False
+    for keep in (10, 6, 3, 1, 0):
+        if len(json.dumps(out, default=str)) <= max_chars:
+            break
+        out = {k: (v[:keep] if isinstance(v, list) else v) for k, v in output.items()}
+        shrunk = True
+    if shrunk:
+        out = {**out, "note": "some list rows were left out to keep this short"}
+    return out
+
+
 def _tool_message(call):
-    text = json.dumps({"tool_call_id": call.id, "result": call.output}, default=str)
-    if len(text) > MAX_TOOL_OUTPUT_CHARS:
-        text = text[:MAX_TOOL_OUTPUT_CHARS] + '... [truncated]"}'
+    result = _shrink(call.output, MAX_TOOL_OUTPUT_CHARS - 100) if isinstance(call.output, dict) else call.output
+    text = json.dumps({"tool_call_id": call.id, "result": result}, default=str)
     return {"role": "tool", "tool_name": call.name, "content": text}
 
 
