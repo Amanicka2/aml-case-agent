@@ -11,6 +11,7 @@ import json
 import time
 from pathlib import Path
 
+import httpx
 import pandas as pd
 
 from case_agent.agent import investigate
@@ -34,7 +35,11 @@ def run(models, cases_path, out_dir, limit=None):
         print(f"\n== {llm.model}: {len(cases) - len(todo)} already done, {len(todo)} to go ==", flush=True)
         t_start = time.time()
         for i, tx_id in enumerate(todo, 1):
-            res = investigate(int(tx_id), llm)
+            try:
+                res = investigate(int(tx_id), llm)
+            except httpx.HTTPError as e:  # stuck or unreachable model: skip, it is retried on the next run
+                print(f"[{i}/{len(todo)}] tx {tx_id}: SKIPPED ({type(e).__name__}), will retry next run", flush=True)
+                continue
             (folder / f"{tx_id}.json").write_text(json.dumps(res.to_dict(), default=str))
             avg = (time.time() - t_start) / i
             r = res.report
