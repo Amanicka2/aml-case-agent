@@ -34,6 +34,11 @@ class OllamaLLM:
         }
         if self.model.startswith("qwen3"):
             body["think"] = False  # skip Qwen3's long hidden "thinking" step: much faster
+            # Backup switch: some Qwen3 builds ignore think=False and think out loud in the reply
+            # instead, so we also add Qwen's own "/no_think" command to the instructions.
+            body["messages"] = [dict(m) for m in messages]
+            if body["messages"] and body["messages"][0]["role"] == "system":
+                body["messages"][0]["content"] += "\n/no_think"
         for attempt in range(self.retries + 1):
             try:
                 r = httpx.post(f"{self.url}/api/chat", json=body, timeout=self.timeout)
