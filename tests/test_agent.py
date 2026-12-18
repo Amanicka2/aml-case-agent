@@ -1,0 +1,63 @@
+"""Agent loop tests with a scripted fake LLM (no Ollama needed)."""
+import json
+
+from case_agent.agent import investigate
+from case_agent.llm import LLMReply, ScriptedLLM
+
+
+def call(name, **args):
+    return {"name": name, "arguments": args}
+
+
+GOOD_REPORT = dict(summary="Account 1_A paid 3 different accounts in a week.", suspected_pattern="fan-out",
+                   decision="escalate", confidence="medium",
+                   evidence=[{"claim": "1_A paid 3 accounts", "source": "t2"}])
+
+
+def test_happy_path_produces_a_report_with_citations():
+    llm = ScriptedLLM([
+        LLMReply("", [call("get_transaction")]),
+        LLMReply("", [call("get_neighbors", account_id="1_A")]),
+        LLMReply("", [call("submit_case_report", **GOOD_REPORT)]),
+    ])
+    res = investigate(6, llm)
+    assert res.finished and res.steps == 3
+    assert res.report.suspected_pattern == "FAN-OUT"      # normalized from "fan-out"
+    assert res.report.evidence[0].source == "T2"          # normalized from "t2"
+    assert [c.id for c in res.tools.calls] == ["T1", "T2"]
+    # the tool result the model sees is tagged with its id, so it can cite it
+    tool_msgs = [m for m in llm.seen[-1] if m["role"] == "tool"]
+    assert json.loads(tool_msgs[-1]["content"])["tool_call_id"] == "T2"
+
+
+def test_chatting_instead_of_acting_gets_a_nudge():
+    llm = ScriptedLLM([
+        LLMReply("Let me think about this transaction..."),
+        LLMReply("", [call("submit_case_report", **GOOD_REPORT)]),
+    ])
+    res = investigate(6, llm)
+    assert res.finished and any("instead of a tool call" in p for p in res.problems)
+
+
+def test_invalid_report_is_rejected_then_fixed():
+    bad = dict(GOOD_REPORT, suspected_pattern="PONZI")
+    llm = ScriptedLLM([
+        LLMReply("", [call("submit_case_report", **bad)]),
+        LLMReply("", [call("submit_case_report", **GOOD_REPORT)]),
+    ])
+    res = investigate(6, llm)
+    assert res.finished and any("invalid report" in p for p in res.problems)
+
+
+def test_agent_stops_if_it_never_finishes():
+    llm = ScriptedLLM([LLMReply("", [call("get_transaction")]) for _ in range(20)])
+    res = investigate(6, llm, max_steps=4)
+    assert not res.finished and res.steps == 4 and "no report" in res.problems[-1]
+
+
+def test_result_serializes_for_saving():
+    llm = ScriptedLLM([LLMReply("", [call("get_transaction")]),
+                       LLMReply("", [call("submit_case_report", **GOOD_REPORT)])])
+    d = investigate(6, llm).to_dict()
+    json.dumps(d, default=str)
+    assert d["finished"] and d["tool_calls"][0]["name"] == "get_transaction"
