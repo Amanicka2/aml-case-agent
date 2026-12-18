@@ -27,8 +27,9 @@ def _fn(name, description, properties=None, required=None):
         "parameters": {"type": "object", "properties": properties or {}, "required": required or []}}}
 
 
-ACCOUNT = {"type": "string", "description": "Account id like '70_100428660' (bank_account), "
-                                            "copied exactly from an earlier tool output."}
+# No example id here on purpose: small models copied an example id instead of using real data.
+ACCOUNT = {"type": "string", "description": "An account id copied exactly from an earlier tool output, "
+                                            "e.g. the sender_account or receiver_account from get_transaction."}
 WINDOW = {"type": "integer", "description": "How many days back to look (1 to 30). Default 7."}
 
 TOOL_SPECS = [
