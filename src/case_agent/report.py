@@ -78,3 +78,43 @@ class CaseReport(BaseModel):
     @classmethod
     def lower(cls, v):
         return v.strip().lower() if isinstance(v, str) else v
+
+
+ALIASES = {"pattern": "suspected_pattern", "evidence_summary": "evidence", "evidence_list": "evidence"}
+
+
+def _find_report_dict(x):
+    """Search nested JSON for the dict that looks like a report (has a decision)."""
+    if isinstance(x, dict):
+        if "decision" in x:
+            return x
+        for v in x.values():
+            found = _find_report_dict(v)
+            if found:
+                return found
+    if isinstance(x, list):
+        for v in x:
+            found = _find_report_dict(v)
+            if found:
+                return found
+    return None
+
+
+def report_from_text(text):
+    """Some models write the report as JSON in their message instead of calling the tool.
+    Return the report fields if a complete-looking one is in the text, else None."""
+    text = re.sub(r"<think>.*?</think>", " ", text or "", flags=re.S)
+    decoder, found = json.JSONDecoder(), None
+    for i, ch in enumerate(text):
+        if ch != "{":
+            continue
+        try:
+            obj, _ = decoder.raw_decode(text[i:])
+        except json.JSONDecodeError:
+            continue
+        candidate = _find_report_dict(obj)
+        if candidate:
+            found = candidate  # keep the LAST complete report in the message
+    if not found:
+        return None
+    return {ALIASES.get(k, k): v for k, v in found.items()}
