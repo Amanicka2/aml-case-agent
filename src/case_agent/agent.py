@@ -11,9 +11,10 @@ from pydantic import ValidationError
 
 from case_agent.prompts import SYSTEM_PROMPT, case_prompt
 from case_agent.registry import TOOL_SPECS, CaseTools
-from case_agent.report import CaseReport
+from case_agent.report import CaseReport, needs_repair
 
-MAX_STEPS = 12
+MAX_STEPS = 12        # tool steps (turns where the model actually calls a tool)
+MAX_TEXT_REPLIES = 8  # extra turns allowed where the model only writes text (some models narrate a lot)
 MAX_TOOL_OUTPUT_CHARS = 4000  # keep tool results short enough for small local models
 WRAP_UP = ("You are almost out of steps. Stop investigating and call submit_case_report now "
            "with your best assessment of the evidence so far.")
@@ -64,10 +65,14 @@ def investigate(tx_id: int, llm, max_steps: int = MAX_STEPS) -> CaseResult:
                 {"role": "user", "content": case_prompt(tx_id)}]
     res.messages = messages  # same list object, so the saved trace has every turn
 
-    for step in range(1, max_steps + 1):
-        res.steps = step
-        if step == max_steps - 1:  # running out of steps: tell it to wrap up instead of exploring forever
+    tool_steps = text_replies = 0
+    warned = False
+    while tool_steps < max_steps and text_replies <= MAX_TEXT_REPLIES:
+        res.steps += 1
+        step = res.steps
+        if tool_steps >= max_steps - 1 and not warned:  # running out: tell it to wrap up, not explore forever
             messages.append({"role": "user", "content": WRAP_UP})
+            warned = True
         reply = llm.chat(messages, TOOL_SPECS)
         res.prompt_tokens += reply.prompt_tokens
         res.output_tokens += reply.output_tokens
@@ -75,10 +80,12 @@ def investigate(tx_id: int, llm, max_steps: int = MAX_STEPS) -> CaseResult:
                          **({"tool_calls": [{"function": c} for c in reply.tool_calls]} if reply.tool_calls else {})})
 
         if not reply.tool_calls:  # the model chatted instead of acting: nudge it back on track
+            text_replies += 1
             res.problems.append(f"step {step}: replied with text instead of a tool call")
             messages.append({"role": "user", "content": "Please continue by calling a tool, "
                                                         "or call submit_case_report if you are done."})
             continue
+        tool_steps += 1
 
         for c in reply.tool_calls:
             if c["name"] == "submit_case_report":
@@ -90,6 +97,8 @@ def investigate(tx_id: int, llm, max_steps: int = MAX_STEPS) -> CaseResult:
                         args = {}
                 try:
                     res.report = CaseReport(**args)
+                    if needs_repair(args.get("evidence")):
+                        res.problems.append(f"step {step}: report repaired: evidence was not a clean list")
                 except (ValidationError, TypeError) as e:
                     detail = " | ".join(str(e).splitlines()[:6])  # keep the field names, not just the count
                     res.problems.append(f"step {step}: invalid report: {detail[:400]}")
@@ -100,6 +109,6 @@ def investigate(tx_id: int, llm, max_steps: int = MAX_STEPS) -> CaseResult:
                 return res
             messages.append(_tool_message(res.tools.run(c["name"], c["arguments"])))
 
-    res.problems.append(f"no report after {max_steps} steps")
+    res.problems.append(f"no report after {tool_steps} tool steps and {text_replies} text replies")
     res.seconds = time.time() - t0
     return res
