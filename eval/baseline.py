@@ -31,7 +31,7 @@ class RuleBasedAgent:
             return call("get_account_history", account_id=sender)
         if len(r) == 3:
             return call("get_neighbors", account_id=sender)
-        tx, score, hist, nb = r[0], r[1], r[2], r[3]
+        tx, score, nb = r[0], r[1], r[3]  # r[2] is the history, which the rules do not use
         p = score["laundering_probability"]
         if nb.get("accounts_on_both_sides"):
             pattern = "CYCLE"
