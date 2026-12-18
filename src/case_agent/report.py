@@ -1,4 +1,12 @@
-"""The shape of a finished case report, checked with pydantic so bad reports are caught."""
+"""The shape of a finished case report, checked with pydantic so bad reports are caught.
+
+Small local models often send the evidence list as one big string (JSON or Python
+style) instead of a real list, or forget the source. We repair those common slips
+here instead of rejecting the whole report, and the agent logs every repair.
+"""
+import ast
+import json
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -16,12 +24,47 @@ class Evidence(BaseModel):
         return v.strip().upper()
 
 
+def parse_evidence(v):
+    """Turn whatever the model sent into a list of {claim, source} dicts."""
+    if isinstance(v, str):
+        try:
+            v = json.loads(v)
+        except json.JSONDecodeError:
+            try:
+                v = ast.literal_eval(v)  # Python-style quotes: [{'claim': ...}]
+            except (ValueError, SyntaxError):
+                v = [v]
+    if isinstance(v, dict):
+        v = [v]
+    out = []
+    for item in v or []:
+        if isinstance(item, str):
+            item = {"claim": item}
+        if isinstance(item, dict) and "claim" in item:
+            src = item.get("source") or ""
+            if not src:  # pull a citation like T3 out of the claim text if the model forgot the field
+                m = re.search(r"\bT\d+\b", str(item["claim"]))
+                src = m.group(0) if m else ""
+            out.append({"claim": str(item["claim"]), "source": str(src)})
+    return out
+
+
+def needs_repair(v):
+    """True if the evidence wasn't already a clean list of {claim, source} dicts."""
+    return not (isinstance(v, list) and all(isinstance(i, dict) and i.get("claim") and i.get("source") for i in v))
+
+
 class CaseReport(BaseModel):
     summary: str
     suspected_pattern: str
     decision: Literal["escalate", "dismiss"]
     confidence: Literal["low", "medium", "high"]
     evidence: list[Evidence] = []
+
+    @field_validator("evidence", mode="before")
+    @classmethod
+    def repair_evidence(cls, v):
+        return parse_evidence(v)
 
     @field_validator("suspected_pattern")
     @classmethod
