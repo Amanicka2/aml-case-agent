@@ -7,22 +7,24 @@ def get_neighbors(account_id: str, as_of: str, window_days: int = config.HISTORY
     """1-hop counterparties in each direction, plus how busy each counterparty is (2nd hop)."""
     window_days = max(1, min(int(window_days), 30))
     win = "ts <= CAST(? AS TIMESTAMP) AND ts > CAST(? AS TIMESTAMP) - (? * INTERVAL 1 DAY)"
+    win_t = win.replace("ts ", "t.ts ")
     wp = [as_of, as_of, window_days]
 
     def side(direction):
         me, other = ("src_id", "dst_id") if direction == "out" else ("dst_id", "src_id")
         rows = query(f"""
             WITH edges AS (
-                SELECT {other} AS counterparty, count(*) AS n_tx, round(sum(amount_paid), 2) AS total_amount,
-                       any_value(payment_currency) AS currency
-                FROM transactions WHERE {me} = ? AND {win} GROUP BY 1
+                -- one row per counterparty and currency, so we never add euros to yen
+                SELECT {other} AS counterparty, payment_currency AS currency, count(*) AS n_tx,
+                       round(sum(amount_paid), 2) AS total_amount
+                FROM transactions WHERE {me} = ? AND {win} GROUP BY 1, 2
             ),
             busy AS (  -- 2nd hop: how many distinct accounts each counterparty deals with
                 SELECT e.counterparty,
                        count(DISTINCT t.dst_id) FILTER (WHERE t.src_id = e.counterparty) AS cp_unique_receivers,
                        count(DISTINCT t.src_id) FILTER (WHERE t.dst_id = e.counterparty) AS cp_unique_senders
-                FROM edges e JOIN transactions t
-                  ON (t.src_id = e.counterparty OR t.dst_id = e.counterparty) AND t.{win.replace('ts', 'ts', 1)}
+                FROM (SELECT DISTINCT counterparty FROM edges) e JOIN transactions t
+                  ON (t.src_id = e.counterparty OR t.dst_id = e.counterparty) AND {win_t}
                 GROUP BY 1
             )
             SELECT e.*, b.cp_unique_receivers, b.cp_unique_senders
