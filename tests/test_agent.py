@@ -117,3 +117,13 @@ def test_incomplete_text_report_gets_a_nudge_not_accepted():
                                       LLMReply("", [call("submit_case_report", **GOOD_REPORT)])]))
     assert res.finished and any("instead of a tool call" in p for p in res.problems)
     assert not any("written as text" in p for p in res.problems)
+
+
+def test_long_tool_outputs_are_shrunk_but_stay_valid_json():
+    from case_agent.agent import MAX_TOOL_OUTPUT_CHARS, _tool_message
+    from case_agent.registry import ToolCall
+    big = {"account_id": "1_A", "rows": [{"counterparty": f"9_{i:08X}", "amount": 123.45} for i in range(500)]}
+    msg = _tool_message(ToolCall("T1", "get_neighbors", {}, big, True, 0.0))
+    data = json.loads(msg["content"])  # must parse
+    assert len(msg["content"]) <= MAX_TOOL_OUTPUT_CHARS
+    assert data["result"]["account_id"] == "1_A" and len(data["result"]["rows"]) < 500 and "note" in data["result"]
