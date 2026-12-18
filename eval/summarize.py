@@ -53,7 +53,7 @@ def summarize(runs_dir, cases_path, out_dir):
             .map(pct))
 
     out = Path(out_dir)
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     g.to_csv(out / "graded_cases.csv", index=False)
     note = (f"\nBaseline to beat: escalating every flagged case (trusting the model alone) gives "
             f"{pct(base)} decision accuracy on these {len(cases)} cases.\n")
