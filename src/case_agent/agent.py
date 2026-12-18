@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
-from case_agent.prompts import SYSTEM_PROMPT, case_prompt
+from case_agent.prompts import DEFAULT_PROMPT, PROMPTS, case_prompt
 from case_agent.registry import TOOL_SPECS, CaseTools
 from case_agent.report import CaseReport, needs_repair, report_from_text
 
@@ -33,6 +33,7 @@ class CaseResult:
     seconds: float = 0.0
     prompt_tokens: int = 0
     output_tokens: int = 0
+    prompt_version: str = DEFAULT_PROMPT
     problems: list = field(default_factory=list)  # bad reports, chatting instead of acting, ...
     messages: list = field(default_factory=list)  # the full conversation, for debugging failures
 
@@ -42,7 +43,8 @@ class CaseResult:
 
     def to_dict(self):
         return {
-            "tx_id": self.tx_id, "model": self.model, "finished": self.finished,
+            "tx_id": self.tx_id, "model": self.model, "prompt_version": self.prompt_version,
+            "finished": self.finished,
             "report": self.report.model_dump() if self.report else None,
             "tool_calls": [{"id": c.id, "name": c.name, "args": c.args, "ok": c.ok, "output": c.output}
                            for c in (self.tools.calls if self.tools else [])],
@@ -60,11 +62,11 @@ def _tool_message(call):
     return {"role": "tool", "tool_name": call.name, "content": text}
 
 
-def investigate(tx_id: int, llm, max_steps: int = MAX_STEPS) -> CaseResult:
+def investigate(tx_id: int, llm, max_steps: int = MAX_STEPS, prompt: str = DEFAULT_PROMPT) -> CaseResult:
     t0 = time.time()
-    res = CaseResult(tx_id=tx_id, model=getattr(llm, "model", "unknown"))
+    res = CaseResult(tx_id=tx_id, model=getattr(llm, "model", "unknown"), prompt_version=prompt)
     res.tools = CaseTools(tx_id)
-    messages = [{"role": "system", "content": SYSTEM_PROMPT},
+    messages = [{"role": "system", "content": PROMPTS[prompt]},
                 {"role": "user", "content": case_prompt(tx_id)}]
     res.messages = messages  # same list object, so the saved trace has every turn
 
