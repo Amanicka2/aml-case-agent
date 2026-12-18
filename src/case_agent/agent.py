@@ -15,6 +15,7 @@ from case_agent.report import CaseReport, needs_repair
 
 MAX_STEPS = 12        # tool steps (turns where the model actually calls a tool)
 MAX_TEXT_REPLIES = 8  # extra turns allowed where the model only writes text (some models narrate a lot)
+WRAP_UP_AFTER_TEXT_REPLIES = 3
 MAX_TOOL_OUTPUT_CHARS = 4000  # keep tool results short enough for small local models
 WRAP_UP = ("You are almost out of steps. Stop investigating and call submit_case_report now "
            "with your best assessment of the evidence so far.")
@@ -70,7 +71,8 @@ def investigate(tx_id: int, llm, max_steps: int = MAX_STEPS) -> CaseResult:
     while tool_steps < max_steps and text_replies <= MAX_TEXT_REPLIES:
         res.steps += 1
         step = res.steps
-        if tool_steps >= max_steps - 1 and not warned:  # running out: tell it to wrap up, not explore forever
+        # Tell it to wrap up when it's nearly out of tool steps OR has been talking instead of acting.
+        if not warned and (tool_steps >= max_steps - 1 or text_replies >= WRAP_UP_AFTER_TEXT_REPLIES):
             messages.append({"role": "user", "content": WRAP_UP})
             warned = True
         reply = llm.chat(messages, TOOL_SPECS)
