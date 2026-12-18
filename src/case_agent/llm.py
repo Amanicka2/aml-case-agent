@@ -21,18 +21,26 @@ class LLMReply:
 
 
 class OllamaLLM:
-    def __init__(self, model=config.DEFAULT_MODEL, url=config.OLLAMA_URL, temperature=0.0, timeout=300):
+    def __init__(self, model=config.DEFAULT_MODEL, url=config.OLLAMA_URL, temperature=0.0, timeout=180, retries=1):
         self.model, self.url, self.temperature, self.timeout = model, url.rstrip("/"), temperature, timeout
+        self.retries = retries
 
     def chat(self, messages, tools) -> LLMReply:
         body = {
             "model": self.model, "messages": messages, "tools": tools, "stream": False,
             # temperature 0 = most consistent answers; 8k tokens of memory is plenty for one case
-            "options": {"temperature": self.temperature, "num_ctx": 8192},
+            # num_predict caps each answer, so a model stuck repeating itself has to stop
+            "options": {"temperature": self.temperature, "num_ctx": 8192, "num_predict": 1024},
         }
         if self.model.startswith("qwen3"):
             body["think"] = False  # skip Qwen3's long hidden "thinking" step: much faster
-        r = httpx.post(f"{self.url}/api/chat", json=body, timeout=self.timeout)
+        for attempt in range(self.retries + 1):
+            try:
+                r = httpx.post(f"{self.url}/api/chat", json=body, timeout=self.timeout)
+                break
+            except httpx.TimeoutException:
+                if attempt == self.retries:
+                    raise
         r.raise_for_status()
         data = r.json()
         msg = data.get("message", {})
