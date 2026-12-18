@@ -66,6 +66,7 @@ class ToolCall:
     output: dict
     ok: bool
     seconds: float
+    warning: str = ""
 
 
 @dataclass
@@ -84,27 +85,31 @@ class CaseTools:
     def run(self, name: str, args: dict | str | None) -> ToolCall:
         t0 = time.time()
         call_id = f"T{len(self.calls) + 1}"
+        self._warning = ""
         try:
             args = json.loads(args) if isinstance(args, str) else dict(args or {})
             output = self._dispatch(name, args)
             ok = "error" not in output
         except Exception as e:  # bad arguments from the model become an error message it can read
             output, ok = {"error": f"{type(e).__name__}: {e}"}, False
-        call = ToolCall(call_id, name, args if isinstance(args, dict) else {}, output, ok, time.time() - t0)
+        call = ToolCall(call_id, name, args if isinstance(args, dict) else {}, output, ok, time.time() - t0,
+                        self._warning)
         self.calls.append(call)
         return call
 
     def _dispatch(self, name, args):
         if name not in SPEC_BY_NAME or name == "submit_case_report":
             return {"error": f"unknown tool '{name}'. Available: {[n for n in SPEC_BY_NAME if n != 'submit_case_report']}"}
+        if name in ("get_transaction", "get_model_score"):
+            # These are locked to the case, so extra inputs (like transaction_id) are harmless:
+            # ignore them instead of failing, but note it for the tool-use score.
+            if args:
+                self._warning = f"ignored unneeded arguments {sorted(args)}"
+            return get_transaction(self.tx_id) if name == "get_transaction" else get_model_score(self.tx_id)
         allowed = set(SPEC_BY_NAME[name]["parameters"]["properties"])
         extra = set(args) - allowed
         if extra:
             return {"error": f"unexpected arguments {sorted(extra)} for {name}"}
-        if name == "get_transaction":
-            return get_transaction(self.tx_id)
-        if name == "get_model_score":
-            return get_model_score(self.tx_id)
         if "account_id" not in args:
             return {"error": "account_id is required"}
         window = int(args.get("window_days", 7))

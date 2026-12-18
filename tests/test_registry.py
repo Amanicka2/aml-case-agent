@@ -46,3 +46,8 @@ def test_every_spec_is_well_formed():
         assert spec["type"] == "function" and f["name"] and f["description"]
         assert set(f["parameters"]["required"]) <= set(f["parameters"]["properties"])
     assert SPEC_BY_NAME["submit_case_report"]["parameters"]["properties"]["suspected_pattern"]["enum"] == PATTERNS
+
+
+def test_case_locked_tools_ignore_extra_inputs_with_a_warning():
+    call = CaseTools(6).run("get_transaction", {"transaction_id": 6})
+    assert call.ok and call.output["tx_id"] == 6 and "ignored" in call.warning
