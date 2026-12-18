@@ -11,11 +11,13 @@ from pydantic import ValidationError
 
 from case_agent.prompts import SYSTEM_PROMPT, case_prompt
 from case_agent.registry import TOOL_SPECS, CaseTools
-from case_agent.report import CaseReport, needs_repair
+from case_agent.report import CaseReport, needs_repair, report_from_text
 
 MAX_STEPS = 12        # tool steps (turns where the model actually calls a tool)
 MAX_TEXT_REPLIES = 8  # extra turns allowed where the model only writes text (some models narrate a lot)
 WRAP_UP_AFTER_TEXT_REPLIES = 3
+NUDGE = ("Please continue by calling a tool. If you are done, call the submit_case_report tool "
+         "(do not write the report as text).")
 MAX_TOOL_OUTPUT_CHARS = 4000  # keep tool results short enough for small local models
 WRAP_UP = ("You are almost out of steps. Stop investigating and call submit_case_report now "
            "with your best assessment of the evidence so far.")
@@ -81,11 +83,19 @@ def investigate(tx_id: int, llm, max_steps: int = MAX_STEPS) -> CaseResult:
         messages.append({"role": "assistant", "content": reply.content,
                          **({"tool_calls": [{"function": c} for c in reply.tool_calls]} if reply.tool_calls else {})})
 
-        if not reply.tool_calls:  # the model chatted instead of acting: nudge it back on track
+        if not reply.tool_calls:  # the model chatted instead of acting
             text_replies += 1
+            fields = report_from_text(reply.content)
+            if fields:  # it wrote a full report as text instead of calling the tool: accept it, log it
+                try:
+                    res.report = CaseReport(**fields)
+                    res.problems.append(f"step {step}: report repaired: written as text, not submitted with the tool")
+                    res.seconds = time.time() - t0
+                    return res
+                except (ValidationError, TypeError):
+                    pass
             res.problems.append(f"step {step}: replied with text instead of a tool call")
-            messages.append({"role": "user", "content": "Please continue by calling a tool, "
-                                                        "or call submit_case_report if you are done."})
+            messages.append({"role": "user", "content": NUDGE})
             continue
         tool_steps += 1
 
