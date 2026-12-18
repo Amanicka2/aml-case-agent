@@ -12,7 +12,7 @@ from eval.grader import grade, load_trace
 
 
 def pct(x):
-    return f"{100 * x:.1f}%"
+    return "n/a" if x is None or x != x else f"{100 * x:.1f}%"  # x != x catches NaN
 
 
 def summarize(runs_dir, cases_path, out_dir):
@@ -38,9 +38,9 @@ def summarize(runs_dir, cases_path, out_dir):
             "laundering escalated": pct((laund.decision == "escalate").mean()),
             "false alarms dismissed": pct((fa.decision == "dismiss").mean()),
             "pattern accuracy": pct(pat.pattern_correct.astype(bool).mean()) if len(pat) else "n/a",
-            "facts supported": pct(1 - fin.n_unsupported.sum() / max(fin.facts.sum(), 1)),
+            "facts supported": pct(1 - fin.n_unsupported.sum() / fin.facts.sum()) if fin.facts.sum() else "n/a",
             "cases with 0 made-up facts": pct((fin.n_unsupported == 0).mean()) if len(fin) else "n/a",
-            "valid citations": pct(fin.valid_citations.sum() / max(fin.n_evidence.sum(), 1)),
+            "valid citations": pct(fin.valid_citations.sum() / fin.n_evidence.sum()) if fin.n_evidence.sum() else "n/a",
             "tool errors / case": f"{d.n_errors.mean():.2f}",
             "made-up account ids / case": f"{d.hallucinated_account_ids.mean():.2f}",
             "avg seconds / case": f"{d.seconds.mean():.1f}",
