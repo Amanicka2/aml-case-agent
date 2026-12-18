@@ -101,3 +101,19 @@ def test_wrap_up_is_sent_after_three_text_replies_in_a_row():
     res = investigate(6, llm)
     assert res.finished
     assert any(m["role"] == "user" and m["content"] == WRAP_UP for m in llm.seen[-1])
+
+
+def test_report_written_as_text_is_accepted_and_logged():
+    text = ('<think>lots of thinking</think> Here is my report: {"summary": "Paid 3 accounts.", '
+            '"suspected_pattern": "FAN-OUT", "decision": "escalate", "confidence": "high", '
+            '"evidence_summary": ["Sender paid 3 accounts (T1)"]}')
+    res = investigate(6, ScriptedLLM([LLMReply("", [call("get_transaction")]), LLMReply(text)]))
+    assert res.finished and res.report.evidence[0].source == "T1"
+    assert any("written as text" in p for p in res.problems)
+
+
+def test_incomplete_text_report_gets_a_nudge_not_accepted():
+    res = investigate(6, ScriptedLLM([LLMReply('{"decision": "escalate"}'),
+                                      LLMReply("", [call("submit_case_report", **GOOD_REPORT)])]))
+    assert res.finished and any("instead of a tool call" in p for p in res.problems)
+    assert not any("written as text" in p for p in res.problems)

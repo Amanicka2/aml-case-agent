@@ -26,3 +26,11 @@ def test_needs_repair():
 def test_pattern_and_case_normalization():
     r = CaseReport(**BASE, evidence=[])
     assert r.suspected_pattern == "FAN-OUT" and r.decision == "escalate" and r.confidence == "high"
+
+
+def test_report_from_text_finds_nested_and_last_report():
+    from case_agent.report import report_from_text
+    t = ('first {"decision": "dismiss"} then '
+         '{"name": "submit_case_report", "arguments": {"decision": "escalate", "pattern": "CYCLE"}}')
+    assert report_from_text(t) == {"decision": "escalate", "suspected_pattern": "CYCLE"}
+    assert report_from_text("no json here") is None
