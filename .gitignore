@@ -16,3 +16,4 @@ runs/
 
 # Secrets
 .env
+runs_debug/
