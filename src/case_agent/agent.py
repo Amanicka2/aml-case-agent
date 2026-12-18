@@ -15,6 +15,8 @@ from case_agent.report import CaseReport
 
 MAX_STEPS = 12
 MAX_TOOL_OUTPUT_CHARS = 4000  # keep tool results short enough for small local models
+WRAP_UP = ("You are almost out of steps. Stop investigating and call submit_case_report now "
+           "with your best assessment of the evidence so far.")
 
 
 @dataclass
@@ -61,6 +63,8 @@ def investigate(tx_id: int, llm, max_steps: int = MAX_STEPS) -> CaseResult:
 
     for step in range(1, max_steps + 1):
         res.steps = step
+        if step == max_steps - 1:  # running out of steps: tell it to wrap up instead of exploring forever
+            messages.append({"role": "user", "content": WRAP_UP})
         reply = llm.chat(messages, TOOL_SPECS)
         res.prompt_tokens += reply.prompt_tokens
         res.output_tokens += reply.output_tokens

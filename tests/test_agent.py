@@ -61,3 +61,12 @@ def test_result_serializes_for_saving():
     d = investigate(6, llm).to_dict()
     json.dumps(d, default=str)
     assert d["finished"] and d["tool_calls"][0]["name"] == "get_transaction"
+
+
+def test_agent_is_told_to_wrap_up_before_running_out():
+    from case_agent.agent import WRAP_UP
+    llm = ScriptedLLM([LLMReply("", [call("get_transaction")]) for _ in range(5)]
+                      + [LLMReply("", [call("submit_case_report", **GOOD_REPORT)])])
+    res = investigate(6, llm, max_steps=6)
+    assert res.finished
+    assert any(m["role"] == "user" and m["content"] == WRAP_UP for m in llm.seen[-1])
