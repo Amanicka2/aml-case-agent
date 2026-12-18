@@ -30,6 +30,7 @@ class CaseResult:
     prompt_tokens: int = 0
     output_tokens: int = 0
     problems: list = field(default_factory=list)  # bad reports, chatting instead of acting, ...
+    messages: list = field(default_factory=list)  # the full conversation, for debugging failures
 
     @property
     def finished(self):
@@ -44,6 +45,7 @@ class CaseResult:
             "steps": self.steps, "seconds": round(self.seconds, 2),
             "prompt_tokens": self.prompt_tokens, "output_tokens": self.output_tokens,
             "problems": self.problems,
+            "messages": self.messages,
         }
 
 
@@ -60,6 +62,7 @@ def investigate(tx_id: int, llm, max_steps: int = MAX_STEPS) -> CaseResult:
     res.tools = CaseTools(tx_id)
     messages = [{"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": case_prompt(tx_id)}]
+    res.messages = messages  # same list object, so the saved trace has every turn
 
     for step in range(1, max_steps + 1):
         res.steps = step
@@ -88,7 +91,8 @@ def investigate(tx_id: int, llm, max_steps: int = MAX_STEPS) -> CaseResult:
                 try:
                     res.report = CaseReport(**args)
                 except (ValidationError, TypeError) as e:
-                    res.problems.append(f"step {step}: invalid report: {str(e).splitlines()[0]}")
+                    detail = " | ".join(str(e).splitlines()[:6])  # keep the field names, not just the count
+                    res.problems.append(f"step {step}: invalid report: {detail[:400]}")
                     messages.append({"role": "tool", "tool_name": "submit_case_report",
                                      "content": f"Report rejected, please fix and resubmit: {e}"})
                     continue
