@@ -19,3 +19,4 @@ runs/
 runs_debug/
 runs_dev/
 runs_final/
+*.egg-info/
